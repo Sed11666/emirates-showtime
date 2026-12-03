@@ -18,15 +18,17 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign in | ShowSouk" },
+      // Kept out of Google: a sign-in form / placeholder is not a search answer.
+      { name: "robots", content: "noindex, follow" },
       {
         name: "description",
         content:
-          "Sign in or create a ShowSouk account to book UAE cinema tickets and keep track of what you want to see.",
+          "Sign in or create a ShowSouk account to get release alerts and keep track of what you want to see.",
       },
       { property: "og:title", content: "Sign in | ShowSouk" },
       {
         property: "og:description",
-        content: "Create a ShowSouk account to book UAE cinema tickets.",
+        content: "Create a ShowSouk account for UAE release alerts.",
       },
        { property: "og:type", content: "website" },
        { name: "twitter:card", content: "summary_large_image" },

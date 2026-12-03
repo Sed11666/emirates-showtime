@@ -9,7 +9,7 @@
  * between. No format filter either: the screen type is on every chip already.
  * Each time chip deep-links to that exact screening on the chain's own site.
  */
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   breadcrumbSchema,
@@ -31,9 +31,11 @@ import {
 import {
   CINEMA_LABELS,
   fetchFilmBySlug,
+  fetchLanguageVariants,
   filmSlug,
   titleKey,
   type CinemaFilm,
+  type FilmVariant,
   isNewRelease,
 } from "@/lib/cinemas";
 import { venueBlocks } from "@/lib/showtimes";
@@ -131,8 +133,20 @@ export const Route = createFileRoute("/movie/$slug")({
    */
   loader: async ({ params }) => {
     const films = await fetchFilmBySlug(params.slug);
-    if (films.length === 0) throw notFound();
-    return { films };
+    if (films.length > 0) return { films, variants: [] as FilmVariant[] };
+    // The bare name of a language-suffixed film ("/movie/jailer-2" for
+    // "jailer-2-tamil") is what people type and share. One version: send them
+    // there permanently. Several: let them pick. None: a real 404.
+    const variants = await fetchLanguageVariants(params.slug);
+    if (variants.length === 1) {
+      throw redirect({
+        to: "/movie/$slug",
+        params: { slug: variants[0]!.slug },
+        statusCode: 301,
+      });
+    }
+    if (variants.length > 1) return { films: [] as CinemaFilm[], variants };
+    throw notFound();
   },
   // CDN cache for 5 min; never for an empty page. See lib/cache-headers.ts.
   headers: ({ loaderData }) => browsePageHeaders(loaderData?.films),
@@ -168,6 +182,22 @@ export const Route = createFileRoute("/movie/$slug")({
       : poster
         ? { url: poster, width: "500", height: "750", card: "summary", alt: `${name} poster` }
         : null;
+    if ((loaderData?.variants?.length ?? 0) > 1) {
+      // A language picker is a doorway, not an answer: keep it out of the
+      // index and let Google follow through to each language's own page.
+      return {
+        meta: [
+          { title: `${name} — Choose a language | ShowSouk` },
+          { name: "robots", content: "noindex, follow" },
+          {
+            name: "description",
+            content: `${name} is showing in the UAE in ${loaderData!.variants
+              .map((v) => v.language)
+              .join(", ")}. Pick a language to see showtimes.`,
+          },
+        ],
+      };
+    }
     return {
       meta: [
         { title: titleTag(name, cities) },
@@ -194,7 +224,7 @@ export const Route = createFileRoute("/movie/$slug")({
       links: [{ rel: "canonical", href: canonical }],
     };
   },
-  component: MovieShowtimesPage,
+  component: MovieRoute,
   errorComponent: ({ error }) => (
     <p className="mx-auto max-w-3xl p-10 text-center text-destructive" role="alert">
       {error.message}
@@ -204,6 +234,40 @@ export const Route = createFileRoute("/movie/$slug")({
     <p className="mx-auto max-w-3xl p-10 text-center text-muted-foreground">Film not found.</p>
   ),
 });
+
+function MovieRoute() {
+  const { variants } = Route.useLoaderData();
+  return variants.length > 1 ? <LanguagePicker variants={variants} /> : <MovieShowtimesPage />;
+}
+
+function LanguagePicker({ variants }: { variants: FilmVariant[] }) {
+  const { slug } = Route.useParams();
+  const name = slug
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+  return (
+    <main className="mx-auto max-w-xl px-4 py-16 text-center">
+      <h1 className="font-display text-3xl font-extrabold uppercase tracking-tight">{name}</h1>
+      <p className="mt-3 text-muted-foreground">
+        Showing in the UAE in {variants.length} languages. Pick one for showtimes.
+      </p>
+      <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+        {variants.map((variant) => (
+          <li key={variant.slug}>
+            <Link
+              to="/movie/$slug"
+              params={{ slug: variant.slug }}
+              className="block rounded-xl border border-border bg-card px-5 py-4 font-semibold transition-colors hover:border-primary hover:text-primary"
+            >
+              {name} · {variant.language}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
 
 function MovieShowtimesPage() {
   const { slug } = Route.useParams();

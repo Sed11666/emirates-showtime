@@ -253,8 +253,8 @@ export function SiteFooter() {
             Show<span className="text-gold-gradient">Souk</span>
           </p>
           <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-            Movies, concerts and experiences across Dubai, Abu Dhabi, Sharjah and the Northern
-            Emirates.
+            Every cinema showtime in the UAE, nearest first. Pick a time and book directly with
+            the cinema.
           </p>
           {/* Every emirate, on every page. The city pages are otherwise only
               reachable from each other and the sitemap, and a page a crawler

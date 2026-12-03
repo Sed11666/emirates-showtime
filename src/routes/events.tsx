@@ -11,6 +11,8 @@ export const Route = createFileRoute("/events")({
   head: () => ({
     meta: [
       { title: "Events Coming Soon | ShowSouk" },
+      // Kept out of Google: a sign-in form / placeholder is not a search answer.
+      { name: "robots", content: "noindex, follow" },
       {
         name: "description",
         content: "Live concerts, comedy, sports and arena experiences are on their way to ShowSouk.",

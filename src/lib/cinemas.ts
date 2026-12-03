@@ -19,6 +19,7 @@
  * lib/showtimes.ts, lib/search.ts.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { LANGUAGE_BY_SLUG } from "@/lib/languages";
 import { isScreeningOver, parseDayKey, timeToMinutes, toDayKey } from "@/lib/days";
 
 export type CinemaKey =
@@ -356,6 +357,39 @@ export async function fetchFilmBySlug(slug: string): Promise<CinemaFilm[]> {
     .order("title", { ascending: true });
   if (error) throw new Error(error.message);
   return exact(data);
+}
+
+/**
+ * Language versions of a film whose bare slug has no page of its own.
+ *
+ * Indian-language titles carry the language in their slug ("jailer-2-tamil"),
+ * but people type and share the bare name ("/movie/jailer-2"), which used to
+ * 404. Returns each "<slug>-<language>" page that exists today, one entry per
+ * slug, so the route can redirect (one version) or offer a choice (several).
+ * Only a known language word may follow the slug, so "/movie/dune" never
+ * matches "dune-part-two".
+ */
+export type FilmVariant = { slug: string; title: string; language: string };
+
+export async function fetchLanguageVariants(slug: string): Promise<FilmVariant[]> {
+  const token = slugPrefilter(slug);
+  if (!token) return [];
+  const { data, error } = await supabase
+    .from("cinema_films")
+    .select("title, language")
+    .eq("is_active", true)
+    .ilike("title", `%${token}%`);
+  if (error) throw new Error(error.message);
+  const seen = new Map<string, FilmVariant>();
+  for (const row of (data ?? []) as { title: string; language: string | null }[]) {
+    const candidate = filmSlug(row.title);
+    if (!candidate.startsWith(`${slug}-`)) continue;
+    const suffix = candidate.slice(slug.length + 1);
+    const language = LANGUAGE_BY_SLUG[suffix];
+    if (!language || seen.has(candidate)) continue;
+    seen.set(candidate, { slug: candidate, title: row.title, language });
+  }
+  return [...seen.values()].sort((a, b) => a.language.localeCompare(b.language));
 }
 
 /**

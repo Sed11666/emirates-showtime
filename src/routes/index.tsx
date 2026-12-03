@@ -283,8 +283,8 @@ function Home() {
                 Never miss a showtime
               </h2>
               <p className="mt-4 max-w-lg text-sm text-muted-foreground">
-                Get notified when your favourite movies hit UAE cinemas. Showtimes, trailers and
-                booking links — all in one place.
+                Get notified when your favourite movies hit UAE cinemas, with every showtime and a
+                link to book at the cinema.
               </p>
               {/* The email box that used to sit here collected nothing — it
                   was thrown away on navigation to /auth. An account is the

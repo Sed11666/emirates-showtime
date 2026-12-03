@@ -96,7 +96,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Discover and book movies, concerts and live events across Dubai, Abu Dhabi, Sharjah and the UAE.",
+          "Every cinema showtime in the UAE, nearest first — VOX, Reel, Roxy, Star, Cine Royal and Cinema City. Book directly with the cinema.",
       },
       { name: "author", content: "ShowSouk" },
       {
@@ -106,7 +106,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "ShowSouk — Movies & Events Across the Emirates" },
       {
         property: "og:description",
-        content: "Cinema, concerts and live experiences across the United Arab Emirates.",
+        content: "Every UAE cinema showtime in one place, nearest first.",
       },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "ShowSouk" },
@@ -119,7 +119,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:title", content: "ShowSouk — Movies & Events Across the Emirates" },
       {
         name: "twitter:description",
-        content: "Cinema, concerts and live experiences across the United Arab Emirates.",
+        content: "Every UAE cinema showtime in one place, nearest first.",
       },
       { name: "twitter:image", content: "https://www.showsouk.com/og-image.png" },
     ],
