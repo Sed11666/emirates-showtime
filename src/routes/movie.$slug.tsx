@@ -21,6 +21,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Locate } from "lucide-react";
 
 import { DAY_COUNT, buildDayOptions, toDayKey } from "@/lib/days";
+import { LANGUAGE_SLUGS } from "@/lib/languages";
+import { WhereToWatch } from "@/components/where-to-watch";
 import { FilterRow } from "@/components/filter-row";
 import { FilmCast, FilmFacts } from "@/components/film-ratings";
 import {
@@ -132,8 +134,21 @@ export const Route = createFileRoute("/movie/$slug")({
    * the title changed or the film retired, and both should be a 404.
    */
   loader: async ({ params }) => {
-    const films = await fetchFilmBySlug(params.slug);
-    if (films.length > 0) return { films, variants: [] as FilmVariant[] };
+    // A language-suffixed slug ("jailer-2-tamil") also looks up its siblings
+    // ("jailer-2-telugu"), fetched alongside the film rather than after it.
+    const suffix = LANGUAGE_SLUGS.find((lang) => params.slug.endsWith(`-${lang}`));
+    const base = suffix ? params.slug.slice(0, -(suffix.length + 1)) : null;
+    const [films, siblings] = await Promise.all([
+      fetchFilmBySlug(params.slug),
+      base ? fetchLanguageVariants(base) : Promise.resolve([] as FilmVariant[]),
+    ]);
+    if (films.length > 0) {
+      return {
+        films,
+        variants: [] as FilmVariant[],
+        otherLanguages: siblings.filter((variant) => variant.slug !== params.slug),
+      };
+    }
     // The bare name of a language-suffixed film ("/movie/jailer-2" for
     // "jailer-2-tamil") is what people type and share. One version: send them
     // there permanently. Several: let them pick. None: a real 404.
@@ -145,7 +160,8 @@ export const Route = createFileRoute("/movie/$slug")({
         statusCode: 301,
       });
     }
-    if (variants.length > 1) return { films: [] as CinemaFilm[], variants };
+    if (variants.length > 1)
+      return { films: [] as CinemaFilm[], variants, otherLanguages: [] as FilmVariant[] };
     throw notFound();
   },
   // CDN cache for 5 min; never for an empty page. See lib/cache-headers.ts.
@@ -299,7 +315,7 @@ function MovieShowtimesPage() {
   // page cache, so the seeded showtimes may be minutes old, and forcing the
   // refetch is what keeps a cached page honest. It now costs a few KB rather
   // than the entire catalogue.
-  const { films: ssrFilms } = Route.useLoaderData();
+  const { films: ssrFilms, otherLanguages } = Route.useLoaderData();
   const { data, isLoading } = useQuery({
     queryKey: ["film", slug],
     queryFn: () => fetchFilmBySlug(slug),
@@ -720,6 +736,19 @@ function MovieShowtimesPage() {
             />
           ))}
         </div>
+
+        {/* Below the board, not above it: the visitor came for the times. This
+            is the same facts in sentences and links, for search engines and
+            for anyone who scrolls past the chips. Built from every row of the
+            film, never the filtered view. */}
+        {primary ? (
+          <WhereToWatch
+            title={primary.title}
+            films={matches}
+            language={credits.language}
+            otherLanguages={otherLanguages ?? []}
+          />
+        ) : null}
       </main>
     </div>
   );

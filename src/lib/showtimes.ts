@@ -11,7 +11,7 @@
  */
 import { isScreeningOver, parseDayKey, timeToMinutes } from "@/lib/days";
 import type { CinemaFilm } from "@/lib/cinemas";
-import { distanceKm, VENUES, type Coords } from "@/lib/venues";
+import { distanceKm, VENUES, type Coords, type Venue } from "@/lib/venues";
 
 export type Screening = {
   time: string;
@@ -52,14 +52,22 @@ function venueDistance(cinema: string, venue: string, coords: Coords | null): nu
   return Math.min(...pool.map((v) => distanceKm(coords, v)));
 }
 
-function venueCity(cinema: string, venue: string): string | null {
+/**
+ * The directory entry for a scraped venue string, matched the loose way the
+ * rest of this file matches (either name containing the other), because the
+ * scraper's spelling drifts. Undefined when the screen is not in lib/venues.
+ */
+export function matchVenue(cinema: string, venue: string): Venue | undefined {
   const name = normalize(venue);
-  const found = VENUES.find((v) => {
+  return VENUES.find((v) => {
     if (v.cinema !== cinema) return false;
     const target = normalize(v.name);
     return name.includes(target) || target.includes(name);
   });
-  return found?.city ?? null;
+}
+
+function venueCity(cinema: string, venue: string): string | null {
+  return matchVenue(cinema, venue)?.city ?? null;
 }
 
 /**
