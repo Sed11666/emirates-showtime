@@ -66,6 +66,19 @@ function collect(films: CinemaFilm[]): Showing[] {
   return out;
 }
 
+const FORMAT_RANK = ["IMAX", "4DX", "ScreenX", "Dolby Cinema", "MAX", "3D"];
+
+function screenFormat(raw: string | null): string | null {
+  if (!raw) return null;
+  if (/imax/i.test(raw)) return "IMAX";
+  if (/4dx/i.test(raw)) return "4DX";
+  if (/screen\s*x/i.test(raw)) return "ScreenX";
+  if (/dolby/i.test(raw)) return "Dolby Cinema";
+  if (/\bmax\b/i.test(raw)) return "MAX";
+  if (/\b3d\b/i.test(raw)) return "3D";
+  return null;
+}
+
 function list(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -126,9 +139,12 @@ export function WhereToWatch({
 
   const chains = [...new Set(showings.map((s) => CINEMA_LABELS[s.cinema] ?? s.cinema))].sort();
   const cities = cityGroups.map(([city]) => city).filter((c) => c !== "Other");
+  // Screen formats only. The source's format field mixes in seat classes and
+  // hall names ("Standard", "Bronze", "Suites 2D", "Premier"), which mean
+  // nothing to someone deciding where to watch and read as noise.
   const formats = [
-    ...new Set(showings.map((s) => s.format).filter((f): f is string => Boolean(f))),
-  ];
+    ...new Set(showings.map((s) => screenFormat(s.format)).filter((f): f is string => Boolean(f))),
+  ].sort((a, b) => FORMAT_RANK.indexOf(a) - FORMAT_RANK.indexOf(b));
 
   // The first day with anything left to book, and its first and last show.
   const nextDay = days.find((d) => showings.some((s) => s.date === d)) ?? null;
@@ -153,7 +169,7 @@ export function WhereToWatch({
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[0.9375rem]">
         {title} is showing at {screens.size} {screens.size === 1 ? "cinema" : "cinemas"}
         {cities.length > 0 ? ` in ${list(cities)}` : ""}, at {list(chains)}.{" "}
-        {formats.length > 0 ? `Screenings are in ${list(formats)}. ` : ""}
+        {formats.length > 0 ? `Premium formats include ${list(formats)}. ` : ""}
         {dayWord && first && last
           ? thatDay.length === 1
             ? `${dayWord} there is one screening, at ${at(first)}.`
