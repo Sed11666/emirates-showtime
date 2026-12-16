@@ -114,11 +114,14 @@ const SCRAPE_DAYS = 3;
  * whole stretches of the day wrote nothing at all (seen 2026-12-16). Skipping
  * recently-empty pages costs no fetch, so a lap is mostly showing films.
  *
- * Three hours, not longer: an empty page is how a release looks until the
- * evening before it opens, and it must be picked up within a few hours of the
- * source listing it.
+ * Twelve hours. It has to be longer than a lap, or every empty page has
+ * expired by the time the cursor comes back round and nothing is ever skipped:
+ * at three hours (2026-12-16) a lap still took 10+ hours and skippedCold stayed
+ * 0 all day. Twelve hours still catches a release the evening before it opens
+ * — the source lists Thursday's films on Wednesday afternoon, and an empty
+ * page is re-read at most twelve hours after its last look.
  */
-const COLD_RECHECK_MS = 3 * 60 * 60 * 1000;
+const COLD_RECHECK_MS = 12 * 60 * 60 * 1000;
 
 const MONTH_NUM: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,

@@ -61,15 +61,16 @@ before adding a route.
    the chain's own booking page (exact screening where available)
 ```
 
-Scheduling: `pg_cron` posts to the public scrape routes. Cinemas every 30
-minutes as a plain `http_post` with **no query string**. Each run resumes from
+Scheduling: `pg_cron` posts to the public scrape routes. Cinemas every 15
+minutes (since 2026-12-17) as a plain `http_post` with **no query string**. Each run resumes from
 the progress cursor (`scraper_cursor_get` / `scraper_cursor_advance`) and
 advances by the pages it actually completed — never by a fixed step. The old
 clock pacing (`PAGES_PER_RUN` per `PACE_WINDOW_MS`) is only a fallback: it
 skipped the tail of every busy slice forever (CLAUDE-HANDOVER §0c). A manual
 `?offset=` run neither reads nor moves the cursor. Pages that carried no
-screenings are skipped for `COLD_RECHECK_MS` (3h) after their last read, so a
-lap is mostly showing films (~5–6 fires instead of ~16). Events are not
+screenings are skipped for `COLD_RECHECK_MS` (12h) after their last read, so a
+lap is mostly showing films. The window must stay longer than a lap or nothing
+is ever skipped (at 3h, 2026-12-16, `skippedCold` stayed 0). Events are not
 scheduled (see CLAUDE-HANDOVER §0).
 
 Each film page is read for **three days** (`?d=0|1|2`, the source's ceiling).

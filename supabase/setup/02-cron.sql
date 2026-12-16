@@ -13,13 +13,13 @@
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
--- Cinemas: every 30 minutes, plain POST, NO query string. Since 2026-11-19
+-- Cinemas: every 15 minutes (was 30 until 2026-12-17), plain POST, NO query string. Since 2026-11-19
 -- each run resumes from the progress cursor (scraper_cursor) and advances by
 -- the pages it completed, so the interval no longer has to match anything in
 -- the code; PACE_WINDOW_MS is only the fallback when the cursor RPC fails.
 select cron.schedule(
-  'scrape-aggregator-30m',
-  '*/30 * * * *',
+  'scrape-aggregator-30m',   -- name kept so re-running replaces the live job
+  '*/15 * * * *',
   $$
   select net.http_post(
     url := 'https://www.showsouk.com/api/public/hooks/scrape-aggregator',
