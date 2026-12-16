@@ -217,6 +217,142 @@ venues from git history (`8705920:src/lib/venues.ts`), `NOVO: "novo"` in
 
 ---
 
+## 0f. December 2026 — scraper dates, lap length, SEO, marketing (read with §0c)
+
+### Opening-day films vanished from the home page (fixed 2026-12-16)
+
+**Symptom:** on Avengers: Doomsday's opening day (Wed 16 Dec) it was missing
+from the hero banner and the Now Showing grid, although cinemauae listed ~1,900
+screenings for it that day. Its rows held showtimes dated 17 and 18 Dec only.
+
+**Cause 1 — "today" is not today after midnight.** The scraper stamped
+`?d=0|1|2` as today / +1 / +2 by our own clock. Just after midnight, cinemauae
+still serves the *previous night's* schedule as "Today" (its own date tab said
+so). Doomsday's page was read at 01:00 Dubai, so Wednesday's screenings were
+filed under Thursday and Thursday's under Friday. The home page ranks only
+today's remaining screenings (`rankByTrending` in `lib/cinemas.ts`: remaining
+shows, screens, chains), so Doomsday scored zero and dropped out.
+
+**Cause 2 — a lap took ~8–10 hours, so nothing corrected it until noon.** 155
+sitemap pages, ~10 per fire. Only ~47 pages carry screenings and they sit mostly
+in the first half; the other ~108 are coming-soon titles with no showtimes. From
+06:00 to 12:30 Dubai every fire walked coming-soon pages and wrote nothing,
+which looked like a dead scraper but was not — `cron.job_run_details` and
+`net._http_response` showed every fire succeeding with the cursor advancing
+normally (77 → 88 → 96 → … → 148 → 2). **Read `startOffset`/`nextOffset` from
+`net._http_response` before concluding the job has stopped.**
+
+**Fixes (commits `510678b`, `1f75298`):**
+
+- `sourceDayKey(html, fallback)` in `scrape-aggregator.ts` stamps each day page
+  with the date on cinemauae's **active date tab** (`.date-tab-active
+  .date-tab-date`, e.g. "16 Dec"; verified on `?d=0|1|2`). The year is the one
+  closest to our own day; anything more than two days from it is treated as a
+  misread and the old assumption is used. A 01:00 read now files the previous
+  night's late shows under yesterday (the read layer drops them as past) and
+  today's under today.
+- **Recently empty pages are skipped.** A page whose cache entry has an empty
+  `film_keys` array and `fetched_at` within `COLD_RECHECK_MS` costs no fetch and
+  no delay (`skippedCold` in the run report). Not on a manual `?offset=` run or a
+  `?chains=` run. The page-cache window now loads every page, not the first 60.
+- `COLD_RECHECK_MS` is **12 h, and must stay longer than a lap.** It shipped at
+  3 h; a lap still took 10+ hours, so every empty page had expired by the time
+  the cursor came round and `skippedCold` stayed 0 all day. At 12 h the first
+  fire walked 63 pages, skipped 58, read the 5 showing films and wrote 69 rows.
+  A release is still caught the evening before it opens (cinemauae lists
+  Thursday films on Wednesday afternoon; an empty page is re-read ≤ 12 h later).
+- **Cron moved to every 15 minutes** (`cron.alter_job`, job `scrape-aggregator-30m`
+  — name kept so `02-cron.sql` still replaces it). Expect each showing film to
+  be refreshed roughly every 2 hours. The fallback clock pacing
+  (`PACE_WINDOW_MS` 30 min) now re-reads a slice twice instead of skipping one,
+  which is safe; it only runs if the cursor RPC fails.
+
+**How to check it is working:**
+
+```sql
+select to_char(created + interval '4 hours','MM-DD HH24:MI') dubai, status_code,
+       content::json->>'startOffset' so, content::json->>'nextOffset' nx,
+       content::json->>'pagesWalked' pw, content::json->>'skippedCold' cold,
+       coalesce(content::json->>'upserted', content::json->'ingest'->>'upserted') up
+from net._http_response where content like '%pacing%' order by created desc limit 12;
+```
+
+Healthy: `cold` is large whenever the cursor crosses the coming-soon half, and
+showing films' `last_seen_at` is never more than a few hours old. To refresh one
+film now, find its index in `cinemauae.com/sitemap.xml` (`/movie/` URLs, in
+order, de-duplicated) and POST `/api/public/hooks/scrape-aggregator?offset=N`
+(Doomsday was index 0). A run takes ~55–60 s, so call it in the background, not
+from a tool with a shorter timeout.
+
+**Still open:** a big film opening *tomorrow* (Dune: Part Three, 17 Dec) cannot
+reach the hero until its opening day, because the hero ranks today only. An
+"Opens tomorrow" hero slide was proposed and not built (§11, item 38).
+
+### SEO step 3 — "Where to watch" on film pages (shipped 2026-12-09)
+
+`src/components/where-to-watch.tsx`, rendered under the showtimes board on
+`/movie/$slug`. A server-rendered paragraph ("N cinemas in … at …; premium
+formats …; first and last show …") plus per-emirate lists linking to
+`/cinemas/$chain/$venue` and `/movies-in/$city`, a link to
+`/movies/$language`, and links to the film's other language versions (the
+loader fetches siblings with `fetchLanguageVariants`). `matchVenue()` in
+`lib/showtimes.ts` does the loose venue lookup. `screenFormat()` lists premium
+formats only (IMAX, 4DX, ScreenX, Dolby Cinema, MAX, 3D). Purpose: crawlable
+text and internal links for "[film] showtimes [city]" queries. Measure in
+Search Console 2–4 weeks after launch before changing it.
+
+### Analytics — what the numbers mean (December)
+
+- `/admin/marketing` "visits" are **sessions per browser tab** (sessionStorage
+  in `lib/attribution.ts`); Vercel Analytics counts unique visitors. Ours runs
+  roughly 2× Vercel's — both are right, they count different things. Use ours
+  for channels and booking taps, Vercel for people.
+- 28 days to 16 Dec: 1,014 visits, 66 booking taps (4.6%). **ChatGPT is the best
+  channel** (169 visits, 36 taps, 14% tap rate); Google 150 / 10. Mobile makes
+  53 of 66 taps. 15 and 16 Dec (Doomsday opening) were the best days yet:
+  11 taps each.
+- Reels build reach, not clicks: tracked reel/story links have sent single-digit
+  visits. Bookings come from search and AI assistants.
+- **Ads decision (owner, 2026-12-16): no display ads for now.** At 2–3k page
+  views a month AdSense would earn ~$5–15; at 30k, one well-placed unit ~$30–120
+  a month (entertainment page RPM in the UAE ~$1–4). Ads would also slow pages
+  and compete with the booking tap. Sponsorship (a paid "Featured film" slot
+  for distributors) is the preferred first revenue (§11, item 39).
+
+### Social marketing — how it is run
+
+Not in this repo; recorded so the next person can carry on.
+
+- **Accounts:** Facebook Page "ShowSouk" + Instagram @showsouk, managed in Meta
+  Business Suite (`asset_id=1374190609099883`, `business_id=1753996432493319`).
+  The scheduler shows Asia/Kolkata time. Usual slot: reel 7:30 pm IST (6 pm
+  UAE), Story with link 7:35 pm IST.
+- **Instagram pinning is app-only**; the website menu has no "Pin to profile".
+  Facebook pinning works from the post's ⋯ menu ("Pin post" → Featured).
+- **Pinned on both since 2026-12-16:** the "Meet ShowSouk" brand reel —
+  ShowSouk first, Doomsday only as the example film inside the phone.
+- **House style (owner's rule):** cream ShowSouk chip top-left; white Outfit
+  captions with a black outline and the key word on an emerald band
+  (`rgb(0,104,72)`); cream bottom bar "Showtimes near you · showsouk.com" from
+  the first frame; end card may stay dark. Feed posts use the cream/green
+  ticket-card style. Keep cards visibly different from showtimesuae.com's.
+- **Music:** Mixkit Stock Music Free License only (commercial social use, no
+  attribution; never claim or register it; forward any claim to team@mixkit.co).
+  A different track per reel. **Never film audio or trailer footage** — official
+  TMDB stills and posters only.
+- **Links:** every link carries `utm_source` / `utm_medium` / `utm_campaign`
+  (e.g. `?utm_source=instagram&utm_medium=story&utm_campaign=doomsday_crazy`).
+  Instagram Stories get a link sticker ("Showtimes near you"); Facebook Stories a
+  swipe-up link.
+- **Brand/launch videos** were made with the open-source `/brag` approach
+  (github.com/latent-spaces/brag): capture the live pages (scripts stripped)
+  plus their CSS, fonts and posters, animate them in a headless browser, and
+  pull every number on screen (showtimes, cinemas, formats) from the captured
+  page so nothing is invented. Re-capture on the posting day so dates and
+  numbers are current.
+
+---
+
 ## 1. What this is
 
 **ShowSouk** — a BookMyShow-style cinema showtime aggregator for the UAE.
@@ -501,15 +637,16 @@ Original notes (pre-move):
 
 ### Cron
 ```
-scrape-aggregator-30m   */30 * * * *   → showsouk.com (Vercel)   cinemas
+scrape-aggregator-30m   */15 * * * *   → showsouk.com (Vercel)   cinemas (every 15 min since 2026-12-17; name kept)
 resolve-posters-daily   17 4 * * *     → showsouk.com (Vercel)   posters
 coverage-check-5h       37 */5 * * *   → showsouk.com (Vercel)   monitoring
 seo-audit-daily         47 2 * * *     → showsouk.com (Vercel)   SEO dashboard
 ```
 Defined in `supabase/setup/02-cron.sql`; every job uses a 120 s pg_net
-timeout. **`*/30` and `PACE_WINDOW_MS` must change together** — a 30-minute
-cron with a 15-minute pace window advances 20 pages per fire while reading 10,
-and half the catalogue is never refreshed. No events job (§0).
+timeout. The cursor paces the cinemas job (§0c, §0f); `PACE_WINDOW_MS` is only
+the fallback when the cursor RPC fails. **Never make `PACE_WINDOW_MS` shorter
+than the cron interval** — a window shorter than the interval skips slices
+(the reverse, today's 30-min window on a 15-min cron, only re-reads one). No events job (§0).
 The cinemas job is a plain `net.http_post` with **no query string**. It must not
 pass `?offset=` and must not touch `scraper_cursor` — the route paces itself
 (§4). A job that computed an offset was tried and failed silently for 40 minutes;
@@ -1726,6 +1863,22 @@ evening and day switching has to stay instant. That is a fluidity cost, not a wi
     2026-11-18 (`__root.tsx:175`, `listing.$id.tsx:33`, `movie.$slug.tsx:170`,
     `error` typed `unknown`); none come from that day's changes. Refresh the
     lockfile deliberately, then fix those three.
+
+### Opened 2026-12-16
+
+38. **"Opens tomorrow" hero slide.** The hero ranks today's screenings only, so
+    a big Thursday release (Dune: Part Three, 17 Dec) cannot appear until its
+    opening day. Proposed: the evening before, give the most-booked
+    next-day opener one hero slide marked "Opens tomorrow". Not built.
+39. **Sponsorship before ads.** Draft a one-page "Featured film" offer for UAE
+    distributors (real traffic numbers, what they get, price ~AED 500–1,000 a
+    week). Owner has not yet asked for it to be drafted.
+40. **Instagram pin (owner, phone only).** Pin the "Meet ShowSouk" reel on
+    @showsouk (⋯ → Pin to your profile) if not already done; Facebook is pinned.
+41. **Refresh the pinned reel** in a few days: its phone shots were captured on
+    15 Dec (shows Tue 15 Dec and past-midnight Reel Dubai Mall times).
+42. **Search Console check** 2–4 weeks after the 9 Dec "Where to watch" launch:
+    average position was 11 on 11 Dec after slipping to 16–18 from mid-Nov.
 
 ### Closed
 
