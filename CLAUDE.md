@@ -67,11 +67,15 @@ the progress cursor (`scraper_cursor_get` / `scraper_cursor_advance`) and
 advances by the pages it actually completed — never by a fixed step. The old
 clock pacing (`PAGES_PER_RUN` per `PACE_WINDOW_MS`) is only a fallback: it
 skipped the tail of every busy slice forever (CLAUDE-HANDOVER §0c). A manual
-`?offset=` run neither reads nor moves the cursor. A full pass is ~8–10
-fires. Events are not scheduled (see CLAUDE-HANDOVER §0).
+`?offset=` run neither reads nor moves the cursor. Pages that carried no
+screenings are skipped for `COLD_RECHECK_MS` (3h) after their last read, so a
+lap is mostly showing films (~5–6 fires instead of ~16). Events are not
+scheduled (see CLAUDE-HANDOVER §0).
 
-Each film page is read for **three days** (`?d=0|1|2`, the source's ceiling) and
-written all-or-nothing: `ingest_cinema_films` replaces a film's showtimes rather
+Each film page is read for **three days** (`?d=0|1|2`, the source's ceiling).
+Each day is stamped with the date on the source's own active tab
+(`sourceDayKey`), never assumed: after midnight `?d=0` is still the previous
+night. Pages are written all-or-nothing: `ingest_cinema_films` replaces a film's showtimes rather
 than merging, so a write missing a day deletes that day. See
 CLAUDE-HANDOVER.md §4 before touching that loop.
 

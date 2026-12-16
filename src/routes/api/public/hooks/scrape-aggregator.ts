@@ -107,6 +107,60 @@ const PAGE_DELAY_MS = 900;
 const SCRAPE_DAYS = 3;
 
 /**
+ * How long a page that carried no screenings is left alone before we look
+ * again. Most of the sitemap is coming-soon titles; reading them on every lap
+ * made a lap ~16 fires (8 hours), so a showing film could sit 8 hours stale —
+ * and the films that matter are bunched in the first half of the sitemap, so
+ * whole stretches of the day wrote nothing at all (seen 2026-12-16). Skipping
+ * recently-empty pages costs no fetch, so a lap is mostly showing films.
+ *
+ * Three hours, not longer: an empty page is how a release looks until the
+ * evening before it opens, and it must be picked up within a few hours of the
+ * source listing it.
+ */
+const COLD_RECHECK_MS = 3 * 60 * 60 * 1000;
+
+const MONTH_NUM: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+/**
+ * The day a fetched page is actually for, read from the source's own active
+ * date tab ("Today · 16 Dec"), else `fallback`.
+ *
+ * We used to assume ?d=0 is today. It is not after midnight: cinemauae keeps
+ * the previous night's schedule as "today" into the early hours, so a 01:00
+ * read filed every screening one day late (2026-12-16: Avengers: Doomsday's
+ * whole opening day sat under the 17th until the page was read again at noon,
+ * and the home page, which ranks on today, dropped it). The tab carries no
+ * year, so the year is the one that puts the date closest to `fallback`; a
+ * date more than two days from it is treated as a misread and ignored.
+ */
+export function sourceDayKey(html: string, fallback: string): string {
+  const m = html.match(
+    /date-tab-active[^>]*>[\s\S]{0,200}?date-tab-date[^>]*>\s*(\d{1,2})\s+([A-Za-z]{3})/,
+  );
+  if (!m) return fallback;
+  const day = Number(m[1]);
+  const month = MONTH_NUM[m[2]!.toLowerCase()];
+  if (!month || day < 1 || day > 31) return fallback;
+  const base = Date.parse(`${fallback}T00:00:00Z`);
+  if (Number.isNaN(base)) return fallback;
+  const fy = Number(fallback.slice(0, 4));
+  let best: string | null = null;
+  let bestGap = Infinity;
+  for (const y of [fy - 1, fy, fy + 1]) {
+    const key = `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const gap = Math.abs(Date.parse(`${key}T00:00:00Z`) - base);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = key;
+    }
+  }
+  return best && bestGap <= 2 * 86_400_000 ? best : fallback;
+}
+
+/**
  * FALLBACK pacing only — used when the scraper_cursor RPCs are unavailable.
  * The normal path is the progress cursor (see "Where to start the walk").
  *
@@ -667,7 +721,9 @@ async function runScrape(request: Request) {
   {
     // One entry per page, not per day: the hash now covers every day the page
     // produced, because a page is written all-or-nothing.
-    const window = ordered.slice(0, 60);
+    // Every page: skipping cold pages lets one run walk much further than it
+    // can fetch, and an unloaded entry would read as a cache miss.
+    const window = ordered;
     const { data: cached } = await db.rpc("page_cache_get", {
       p_token: INGEST_TOKEN,
       p_urls: window,
@@ -686,6 +742,7 @@ async function runScrape(request: Request) {
   let failed = 0;
   let notModified = 0;
   let unchangedContent = 0;
+  let skippedCold = 0;
 
   for (const page of ordered) {
     // Budget is checked once per page, never between its days. A page is
@@ -697,6 +754,21 @@ async function runScrape(request: Request) {
     pagesWalked += 1;
 
     const cachedEntry = cache.get(page);
+
+    // Recently empty: a coming-soon title read within COLD_RECHECK_MS. Costs no
+    // fetch and no delay. Not on a manual ?offset= run (that is someone
+    // looking at a specific page) or a chain-filtered one.
+    if (
+      !only &&
+      explicitOffset === null &&
+      Array.isArray(cachedEntry?.film_keys) &&
+      cachedEntry.film_keys.length === 0 &&
+      cachedEntry.fetched_at &&
+      Date.now() - Date.parse(cachedEntry.fetched_at) < COLD_RECHECK_MS
+    ) {
+      skippedCold += 1;
+      continue;
+    }
 
     /**
      * All three days are read together, unconditionally, and the page is
@@ -740,7 +812,7 @@ async function runScrape(request: Request) {
       }
 
       const parsed = parseMoviePage(fetched.html);
-      dayResults.push({ dayKey, parsed });
+      dayResults.push({ dayKey: sourceDayKey(fetched.html, dayKey), parsed });
 
       // Most of the sitemap is coming-soon titles with no screenings at all.
       // Asking those for all three days would triple the load we put on the
@@ -919,6 +991,7 @@ async function runScrape(request: Request) {
         failed,
         notModified,
         unchangedContent,
+        skippedCold,
         filmsKeptAlive: new Set(keepAlive).size,
         upserted: 0,
         note: readSomething
@@ -1047,6 +1120,7 @@ async function runScrape(request: Request) {
     failed,
     notModified,
     unchangedContent,
+    skippedCold,
     filmsKeptAlive: new Set(keepAlive).size,
     complete,
     // Pages, not fetches. `visited` counts HTTP requests and a page now costs up
