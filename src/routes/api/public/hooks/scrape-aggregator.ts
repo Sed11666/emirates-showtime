@@ -139,6 +139,7 @@ const MONTH_NUM: Record<string, number> = {
  * year, so the year is the one that puts the date closest to `fallback`; a
  * date more than two days from it is treated as a misread and ignored.
  */
+
 export function sourceDayKey(html: string, fallback: string): string {
   const m = html.match(
     /date-tab-active[^>]*>[\s\S]{0,200}?date-tab-date[^>]*>\s*(\d{1,2})\s+([A-Za-z]{3})/,
@@ -288,10 +289,22 @@ const GENERIC_TITLES = new Set([
   "untitled", "movie", "film", "event",
 ]);
 
-function isPlaceholderTitle(raw: string | undefined): boolean {
+/**
+ * A listing the chain sold without naming the film — cinemauae passes Roxy's
+ * private and mystery screenings through as "-No Movie Name-", with a poster
+ * URL that 404s (seen 2026-12-17, Dubai Hills, 20:30 daily). Ingesting it put a
+ * blank "Details coming soon" card in the home grid and gave it a film page.
+ * Punctuation around the words is ignored, which is what the original
+ * word list missed. Such a page is treated as empty: nothing written, cached with no film keys,
+ * so it is also left alone for COLD_RECHECK_MS.
+ */
+export function isPlaceholderTitle(raw: string | null | undefined): boolean {
   const value = raw?.trim() ?? "";
   if (value.length < 2) return true;
-  const lower = value.toLowerCase();
+  // "-No Movie Name-", "*TBA*", "---": judge the words, not the decoration.
+  const lower = value.toLowerCase().replace(/^[\s\-–—_.?*#()\[\]]+|[\s\-–—_.?*#()\[\]]+$/g, "");
+  if (lower.length < 2) return true;
+  if (/^(no\s*(movie|film)?\s*name|no\s*title|movie\s*name|tba|tbc|to\s*be\s*(announced|confirmed)|unknown(\s*(movie|film))?)$/.test(lower)) return true;
   if (GENERIC_TITLES.has(lower)) return true;
   if (/^\d+([.,]\d+)?$/.test(lower)) return true;
   if (/^(film|movie|event)\s*(title)?\s*\d*$/i.test(lower)) return true;
@@ -840,6 +853,14 @@ async function runScrape(request: Request) {
     const title = dayResults[0]!.parsed.title;
     const meta = dayResults[0]!.parsed.meta;
 
+    if (isPlaceholderTitle(title)) {
+      if (!only) {
+        cacheWrites.push({ url: page, etag: null, last_modified: null, content_hash: null, film_keys: [], unchanged: false });
+      }
+      await sleep(PAGE_DELAY_MS);
+      continue;
+    }
+
     // One hash for the whole page, including every day it covers and the day it
     // was taken on. The date is in there because screenings are stamped with
     // the day we read them, so an unchanged page must still be rewritten once
@@ -956,7 +977,8 @@ async function runScrape(request: Request) {
   // Pages, not fetches: each page now costs up to three requests, so counting
   // `visited` here would declare the walk finished after a third of it.
   const complete = pagesWalked >= ordered.length;
-  const batch = [...rows.values()];
+  // Belt and braces: the Reel feed adds rows outside the page loop.
+  const batch = [...rows.values()].filter((r) => !isPlaceholderTitle(String(r["title"] ?? "")));
 
   // Persist validators, and refresh last_seen_at for films whose pages were
   // unchanged — skipping their upsert must not look like they stopped showing.
