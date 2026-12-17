@@ -261,9 +261,10 @@ normally (77 → 88 → 96 → … → 148 → 2). **Read `startOffset`/`nextOff
   fire walked 63 pages, skipped 58, read the 5 showing films and wrote 69 rows.
   A release is still caught the evening before it opens (cinemauae lists
   Thursday films on Wednesday afternoon; an empty page is re-read ≤ 12 h later).
-- **Cron moved to every 15 minutes** (`cron.alter_job`, job `scrape-aggregator-30m`
-  — name kept so `02-cron.sql` still replaces it). Expect each showing film to
-  be refreshed roughly every 2 hours. The fallback clock pacing
+- **Cron: every 15 minutes for one day, then back to 30** (`cron.alter_job`,
+  job `scrape-aggregator-30m`). Reverted on 2026-12-17 to save Supabase
+  free-tier egress (below). At 30 minutes with the 12 h cold skip, expect each
+  showing film to be refreshed roughly every 4 hours. The fallback clock pacing
   (`PACE_WINDOW_MS` 30 min) now re-reads a slice twice instead of skipping one,
   which is safe; it only runs if the cursor RPC fails.
 
@@ -287,6 +288,20 @@ from a tool with a shorter timeout.
 **Still open:** a big film opening *tomorrow* (Dune: Part Three, 17 Dec) cannot
 reach the hero until its opening day, because the hero ranks today only. An
 "Opens tomorrow" hero slide was proposed and not built (§11, item 38).
+
+### Supabase free-tier egress is the limit (checked 2026-12-17)
+
+Billing cycle 21 Nov – 21 Dec: **4.14 GB of the 5 GB free egress used (83%)
+with four days left**, ~160 MB a day on average, peaks ~220 MB. Only ~50–75 of
+those daily requests are counted human visits; crawlers (Google, Bing, AI bots)
+load pages too and are not counted in `/admin/marketing`. At 1,000 visitors a
+day the human share alone would be ~150–250 MB a day (5–7 GB a month), so the
+free plan cannot carry that; **Supabase Pro ($25/month, 250 GB egress) can.**
+Item 33 (slimmer home/`/cinemas` payload) would stretch the free plan ~2–3×,
+not enough for 1,000 a day. Owner's choice for now: stay free, scraper back to
+30 minutes, and keep ad-hoc full-table queries from the browser to a minimum
+until the cycle resets on 21 Dec. Check usage at
+supabase.com/dashboard/org/aacrzfefzfwxphxfvnjm/usage.
 
 ### SEO step 3 — "Where to watch" on film pages (shipped 2026-12-09)
 
@@ -637,7 +652,7 @@ Original notes (pre-move):
 
 ### Cron
 ```
-scrape-aggregator-30m   */15 * * * *   → showsouk.com (Vercel)   cinemas (every 15 min since 2026-12-17; name kept)
+scrape-aggregator-30m   */30 * * * *   → showsouk.com (Vercel)   cinemas (was */15 on 2026-12-17 only)
 resolve-posters-daily   17 4 * * *     → showsouk.com (Vercel)   posters
 coverage-check-5h       37 */5 * * *   → showsouk.com (Vercel)   monitoring
 seo-audit-daily         47 2 * * *     → showsouk.com (Vercel)   SEO dashboard

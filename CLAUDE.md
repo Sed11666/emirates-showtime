@@ -61,8 +61,9 @@ before adding a route.
    the chain's own booking page (exact screening where available)
 ```
 
-Scheduling: `pg_cron` posts to the public scrape routes. Cinemas every 15
-minutes (since 2026-12-17) as a plain `http_post` with **no query string**. Each run resumes from
+Scheduling: `pg_cron` posts to the public scrape routes. Cinemas every 30
+minutes as a plain `http_post` with **no query string** (15 was tried on
+2026-12-17 and reverted: Supabase free-tier egress, CLAUDE-HANDOVER §0f). Each run resumes from
 the progress cursor (`scraper_cursor_get` / `scraper_cursor_advance`) and
 advances by the pages it actually completed — never by a fixed step. The old
 clock pacing (`PAGES_PER_RUN` per `PACE_WINDOW_MS`) is only a fallback: it
