@@ -303,6 +303,28 @@ not enough for 1,000 a day. Owner's choice for now: stay free, scraper back to
 until the cycle resets on 21 Dec. Check usage at
 supabase.com/dashboard/org/aacrzfefzfwxphxfvnjm/usage.
 
+**Alternatives assessed the same day (owner: no change for now):**
+
+| Option | Free limit that matters here | Verdict |
+|---|---|---|
+| Neon (Postgres) | 5 GB egress/month, same as Supabase; compute is suspended when hit | No gain |
+| Cloudflare D1 | No egress charge; 5M rows read/day (~5,000 of our visits a day) | SQLite: rewrite |
+| Turso | 500M rows read/month, 5 GB storage | SQLite: rewrite |
+
+D1 and Turso have far more free headroom, but moving off Postgres/Supabase means
+rewriting pg_cron + pg_net scheduling, the SECURITY DEFINER write path, RLS and
+every supabase-js read — weeks of work and risk to avoid a $25 bill.
+
+**Recommended instead (not done, owner said wait — §11 item 43):** stop the
+browser reading Supabase directly. After hydration the client refetches the
+whole catalogue straight from Supabase, uncached, on every visit. Serve that
+refetch from our own server route with CDN caching (same 5-minute
+`s-maxage` as `browsePageHeaders()`), so Supabase is read at most once per few
+minutes per URL however many people or bots visit, and the bytes come out of
+Vercel's ~100 GB instead. Expected 80–90% less Supabase egress — enough to stay
+free well past 1,000 visitors a day. Preview first, then compare daily egress on
+the usage page for a day or two.
+
 ### SEO step 3 — "Where to watch" on film pages (shipped 2026-12-09)
 
 `src/components/where-to-watch.tsx`, rendered under the showtimes board on
@@ -1894,6 +1916,12 @@ evening and day switching has to stay instant. That is a fluidity cost, not a wi
     15 Dec (shows Tue 15 Dec and past-midnight Reel Dubai Mall times).
 42. **Search Console check** 2–4 weeks after the 9 Dec "Where to watch" launch:
     average position was 11 on 11 Dec after slipping to 16–18 from mid-Nov.
+43. **Cut Supabase egress by caching the client refetch** (see §0f, "Supabase
+    free-tier egress is the limit"). Route the post-hydration catalogue
+    refetch through a CDN-cached server route instead of the browser calling
+    Supabase. Owner decided on 2026-12-17 to wait; scraper back to every 30
+    min meanwhile. Revisit before traffic grows or if egress nears 5 GB again
+    (cycle resets on the 21st). Alternative: Supabase Pro, $25/month.
 
 ### Closed
 
