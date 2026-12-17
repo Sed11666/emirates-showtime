@@ -50,6 +50,28 @@ export function filmLevelFallback(
   return bookingUrl && !uses.has(bookingUrl) ? bookingUrl : (sourceUrl ?? null);
 }
 
+type Screening = VenueShowtimes["times"][number];
+
+/**
+ * Screenings split into one group per screen type, times kept in their
+ * original (chronological) order. Standard comes first as the baseline; the
+ * rest follow by their earliest show, so the soonest premium option is near
+ * the top. A missing format is Standard, as the chips always labelled it.
+ */
+export function groupByFormat(times: Screening[]): { format: string; times: Screening[] }[] {
+  const groups = new Map<string, Screening[]>();
+  for (const t of times) {
+    const key = t.format?.trim() || "Standard";
+    const list = groups.get(key);
+    if (list) list.push(t);
+    else groups.set(key, [t]);
+  }
+  // Map keeps first-seen order, which is earliest-show order for a sorted list.
+  return [...groups.entries()]
+    .map(([format, list]) => ({ format, times: list }))
+    .sort((a, b) => (a.format === "Standard" ? -1 : b.format === "Standard" ? 1 : 0));
+}
+
 export type VenueShowtimesBlockProps = {
   venue: VenueShowtimes & { km?: number | null };
   filmTitle: string;
@@ -100,78 +122,83 @@ export function VenueShowtimesBlock({
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2.5">
-        {venue.times.map((screening) => {
-          const href = bookingTarget({
-            screeningUrl: screening.bookingUrl,
-            venueName: venue.venue,
-            chain,
-            filmUrl,
-            chainUrl: chainUrl ?? null,
-          });
-          // A chip that cannot reach a single screening must not look like one
-          // that can. Dashed border, muted label, and a tooltip saying why.
-          const exact = !!screening.bookingUrl && uses.get(screening.bookingUrl) === 1;
-          return (
-            <a
-              key={`${screening.time}|${screening.format ?? ""}`}
-              href={href ?? undefined}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => trackBookingTap(filmSlug, chain, venue.venue)}
-              title={
-                exact
-                  ? undefined
-                  : "This cinema doesn't publish a direct link to a single screening — opens their booking site"
-              }
-              aria-label={`${exact ? "Book" : "Open the cinema's booking site for"} ${filmTitle} at ${
-                venue.venue
-              }, ${screening.time}${screening.format ? `, ${screening.format}` : ""}`}
-              className={`cinematic-control flex min-w-[4.75rem] flex-col items-center gap-0.5 rounded-lg px-3 py-2 ${
-                exact
-                  ? "border border-chip-border bg-background/60 hover:border-primary/70 hover:bg-primary/5"
-                  : "border border-dashed border-chip-border bg-transparent hover:border-foreground/40 hover:bg-muted/30"
-              }`}
-            >
-              <span
-                className={`text-sm font-semibold leading-none ${
-                  exact ? "text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                {screening.time}
+      {/* One row per screen type. Mixed in a single lane, a 19:15 Standard sat
+          between a 17:45 and a 19:20 Theatre, and a Theatre guest had to read
+          every chip's small print to find theirs. Grouped, the type is named
+          once and each chip is just a time. */}
+      <div className="divide-y divide-border/40">
+        {groupByFormat(venue.times).map(({ format, times }) => (
+          <div
+            key={format}
+            className="grid gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-start"
+          >
+            <p className="flex items-baseline gap-1.5 sm:flex-col sm:gap-0.5 sm:pt-1.5">
+              <span className="text-[0.8125rem] font-semibold leading-tight text-primary-ink">{format}</span>
+              <span className="text-[11px] leading-tight text-muted-foreground">
+                {times.length} {times.length === 1 ? "show" : "shows"}
               </span>
-              {/* Screen type matters as much as the time: a 19:00 Gold seat is a
-                  different product from a 19:00 Standard one. Not uppercased —
-                  formats are stored canonically and shouting them would turn
-                  "Samsung ONYX" into "SAMSUNG ONYX". */}
-              <span
-                className={`text-[10px] font-medium leading-none tracking-wide ${
-                  // No alpha on the muted branch. On a light ground an alpha
-                  // caps the contrast a colour can reach: even pure black at
-                  // 70% tops out near 2.8:1 on white, so no token value could
-                  // have fixed it. The dashed border already says "not exact";
-                  // the fade was doing that job twice.
-                  exact ? "text-primary-ink" : "text-muted-foreground"
-                }`}
-              >
-                {screening.format ?? "Standard"}
-              </span>
-            </a>
-          );
-        })}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {times.map((screening) => {
+                const href = bookingTarget({
+                  screeningUrl: screening.bookingUrl,
+                  venueName: venue.venue,
+                  chain,
+                  filmUrl,
+                  chainUrl: chainUrl ?? null,
+                });
+                // A chip that cannot reach a single screening must not look like one
+                // that can. Dashed border, muted label, and a tooltip saying why.
+                const exact = !!screening.bookingUrl && uses.get(screening.bookingUrl) === 1;
+                return (
+                  <a
+                    key={`${screening.time}|${screening.format ?? ""}`}
+                    href={href ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackBookingTap(filmSlug, chain, venue.venue)}
+                    title={
+                      exact
+                        ? undefined
+                        : "This cinema doesn't publish a direct link to a single screening — opens their booking site"
+                    }
+                    aria-label={`${exact ? "Book" : "Open the cinema's booking site for"} ${filmTitle} at ${
+                      venue.venue
+                    }, ${screening.time}, ${format}`}
+                    className={`cinematic-control flex min-w-[4.25rem] items-center justify-center rounded-lg px-3 py-2 ${
+                      exact
+                        ? "border border-chip-border bg-background/60 hover:border-primary/70 hover:bg-primary/5"
+                        : "border border-dashed border-chip-border bg-transparent hover:border-foreground/40 hover:bg-muted/30"
+                    }`}
+                  >
+                    <span
+                      className={`text-sm font-semibold leading-none ${
+                        exact ? "text-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      {screening.time}
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        ))}
 
         {venue.hiddenTimes > 0 ? (
-          <Link
-            to="/cinemas"
-            search={{ movie: filmSlug }}
-             className="cinematic-control flex min-w-[4.75rem] flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-gold/40 px-3 py-2 text-gold hover:border-gold/70 hover:bg-gold/5"
-            aria-label={`Show ${venue.hiddenTimes} more ${
-              venue.hiddenTimes === 1 ? "time" : "times"
-            } for ${filmTitle} at ${venue.venue}`}
-          >
-            <span className="text-sm font-semibold leading-none">+{venue.hiddenTimes}</span>
-            <span className="text-[10px] font-medium leading-none tracking-wide">more</span>
-          </Link>
+          <div className="pt-3">
+            <Link
+              to="/cinemas"
+              search={{ movie: filmSlug }}
+              className="cinematic-control inline-flex items-center gap-1.5 rounded-lg border border-dashed border-gold/40 px-3 py-2 text-gold hover:border-gold/70 hover:bg-gold/5"
+              aria-label={`Show ${venue.hiddenTimes} more ${
+                venue.hiddenTimes === 1 ? "time" : "times"
+              } for ${filmTitle} at ${venue.venue}`}
+            >
+              <span className="text-sm font-semibold leading-none">+{venue.hiddenTimes}</span>
+              <span className="text-xs font-medium leading-none">more times</span>
+            </Link>
+          </div>
         ) : null}
       </div>
     </div>
