@@ -8,13 +8,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Locate, MapPin, Navigation, Search } from "lucide-react";
+import { ChevronRight, Locate, Navigation, Search } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DaySelector } from "@/components/day-selector";
 import { FilmBlockHeader } from "@/components/film-block-header";
 import { FilterRow } from "@/components/filter-row";
+import { VenueShowtimesBlock } from "@/components/venue-showtimes";
 import { UpcomingReleases } from "@/components/upcoming-releases";
 
 import {
@@ -40,7 +41,6 @@ import {
   nearestVenues,
   venueDistanceKm,
   type NearbyVenue,
-  bookingTarget,
 } from "@/lib/venues";
 import { formatDistance } from "@/lib/showtimes";
 import { jsonLdDocument } from "@/lib/structured-data";
@@ -48,7 +48,6 @@ import { useUserLocation } from "@/hooks/useUserLocation";
 import { UAE_CITIES } from "@/lib/listings";
 import { DAY_COUNT, toDayKey } from "@/lib/days";
 import { browsePageHeaders } from "@/lib/cache-headers";
-import { trackBookingTap } from "@/lib/attribution";
 
 const ORIGIN = "https://www.showsouk.com";
 
@@ -696,119 +695,22 @@ function CinemasPage() {
                        sense of where one cinema ended and the next began. */
                     <div className="space-y-3 p-4 sm:space-y-4 sm:p-5">
                       {venues.map((venue) => (
-                        /* Stacked, not two columns: a venue with 25 screenings
-                           used to squeeze the name column to zero width, so the
-                           cinema showed as a bare map pin with no name. */
-                        <div
+                        /* The shared panel, so this board groups times into one
+                           row per screen type exactly like every other page. It
+                           had its own copy of the chips, which is why the rows
+                           change did not reach /cinemas at first. */
+                        <VenueShowtimesBlock
                           key={venue.venue}
-                          className="rounded-xl border border-border/50 bg-background/40 p-4 transition-colors hover:border-border"
-                        >
-                          <div className="mb-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                            <p className="flex items-center gap-1.5 text-[0.9375rem] font-semibold text-foreground">
-                              <MapPin className="size-4 shrink-0 self-center text-primary" />
-                              {venue.venue}
-                            </p>
-                            {/* Without a real fix this is measured from the city
-                                centre and can be tens of kilometres out, so say
-                                which it is rather than implying precision. */}
-                            {venue.km !== null ? (
-                              <span className="text-xs text-muted-foreground">
-                                {formatDistance(venue.km)}
-                                {precise ? "" : ` from ${userCity}`}
-                              </span>
-                            ) : null}
-                            <span className="ml-auto text-xs text-muted-foreground">
-                              {venue.times.length} {venue.times.length === 1 ? "show" : "shows"}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-2.5">
-                            {venue.times.map((screening) => {
-                              // Straight out to the chain — no interstitial page.
-                              // Per-screening deep link, else that screen's own
-                              // page, else the film's page, else the chain.
-                              // Never construct a booking URL.
-                              const href = bookingTarget({
-                                screeningUrl: screening.bookingUrl,
-                                venueName: venue.venue,
-                                chain: film.cinema,
-                                filmUrl: filmFallback,
-                              });
-                              // Reel publishes no per-screening URL, so its chips
-                              // can only reach the chain's own site. Looking
-                              // identical to a chip that lands on a seat map sets
-                              // the visitor up to feel misled, so say so: dashed
-                              // border, muted label, and a tooltip.
-                              const exact =
-                                !!screening.bookingUrl && urlUses.get(screening.bookingUrl) === 1;
-                              return (
-                                <a
-                                  key={`${screening.time}|${screening.format ?? ""}`}
-                                  href={href ?? undefined}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={() =>
-                                    trackBookingTap(filmSlug(film.title), film.cinema, venue.venue)
-                                  }
-                                  title={
-                                    exact
-                                      ? undefined
-                                      : "This cinema doesn't publish a direct link to a single screening — opens their booking site"
-                                  }
-                                  aria-label={`${
-                                    exact ? "Book" : "Open the cinema's booking site for"
-                                  } ${film.title} at ${venue.venue}, ${screening.time}${
-                                    screening.format ? `, ${screening.format}` : ""
-                                  }`}
-                                  className={`flex min-w-[4.75rem] flex-col items-center gap-0.5 rounded-lg px-3 py-2 transition-colors ${
-                                    exact
-                                      ? "border border-chip-border bg-background/60 hover:border-primary/70 hover:bg-primary/5"
-                                      : "border border-dashed border-chip-border bg-transparent hover:border-foreground/40 hover:bg-muted/30"
-                                  }`}
-                                >
-                                  <span
-                                    className={`text-sm font-semibold leading-none ${
-                                      exact ? "text-foreground" : "text-muted-foreground"
-                                    }`}
-                                  >
-                                    {screening.time}
-                                  </span>
-                                  {/* Screen type matters as much as the time: a
-                                      19:00 Gold seat is a different product from
-                                      a 19:00 Standard one. */}
-                                  {/* Not force-uppercased: formats are stored in
-                                      canonical casing, and shouting them would
-                                      turn "Samsung ONYX" into "SAMSUNG ONYX". */}
-                                  <span
-                                    className={`text-[10px] font-medium leading-none tracking-wide ${
-                                      // See venue-showtimes.tsx: an alpha caps
-                                      // achievable contrast on a light ground.
-                                      exact ? "text-primary-ink" : "text-muted-foreground"
-                                    }`}
-                                  >
-                                    {screening.format ?? "Standard"}
-                                  </span>
-                                </a>
-                              );
-                            })}
-                            {venue.hiddenTimes > 0 ? (
-                              <Link
-                                to="/cinemas"
-                                search={{ movie: filmSlug(film.title) }}
-                                className="flex min-w-[4.75rem] flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-gold/40 px-3 py-2 text-gold transition-colors hover:border-gold/70 hover:bg-gold/5"
-                                aria-label={`Show ${venue.hiddenTimes} more ${
-                                  venue.hiddenTimes === 1 ? "time" : "times"
-                                } for ${film.title} at ${venue.venue}`}
-                              >
-                                <span className="text-sm font-semibold leading-none">
-                                  +{venue.hiddenTimes}
-                                </span>
-                                <span className="text-[10px] font-medium leading-none tracking-wide">
-                                  more
-                                </span>
-                              </Link>
-                            ) : null}
-                          </div>
-                        </div>
+                          venue={venue}
+                          filmTitle={film.title}
+                          filmSlug={filmSlug(film.title)}
+                          chain={film.cinema}
+                          filmUrl={filmFallback}
+                          uses={urlUses}
+                          // Without a real fix this is measured from the city
+                          // centre, so say which it is rather than imply precision.
+                          distanceSuffix={precise ? "" : ` from ${userCity}`}
+                        />
                       ))}
 
                       {/* The trim used to be silent, which is worse than the
